@@ -48,11 +48,11 @@ $(APK): setup android/local.properties
 apk: $(APK)
 
 install-apk: $(APK)
-	$(ADB) get-state >/dev/null 2>&1 || { printf '%s\n' 'No adb device found. Enable USB debugging and connect the reader.' >&2; exit 1; }
+	@$(ADB) get-state >/dev/null 2>&1 || { printf '%s\n' 'No adb device found. Enable USB debugging and connect the reader.' >&2; exit 1; }
 	$(ADB) install -r $(APK)
 
 launch: install-apk
-	$(ADB) get-state >/dev/null 2>&1 || { printf '%s\n' 'No adb device found.' >&2; exit 1; }
+	@$(ADB) get-state >/dev/null 2>&1 || { printf '%s\n' 'No adb device found.' >&2; exit 1; }
 	$(ADB) shell am start -n $(PKG)/.MainActivity
 
 clean:
