@@ -26,20 +26,17 @@
     .city { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 2.2rem; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; }
     .updated { font-size: 1rem; }
     .header-actions { display: flex; align-items: center; white-space: nowrap; margin-left: 16px; }
-    .header-actions button { margin-left: 16px; }
+    .header-actions button { margin-left: 8px; }
     .header-actions #time-stamp { margin-left: 4px; margin-right: 2px; }
-    .header-actions #weather-retry { margin-left: 8px; }
     button, input, select { font: inherit; color: inherit; }
     button { border: 2px solid #000000; background: #ffffff; padding: 8px 12px; font-weight: bold; }
-    .sync-reload { border: 0; background: transparent; padding: 0; font: inherit; font-weight: normal; text-align: left; cursor: default; }
-    .sync-reload-icon { font-size: 1rem; margin-right: 3px; }
-    #settings-toggle, #more-days-button, #weather-retry, .recent-remove, .recent-confirm { border-radius: 4px; }
-    .settings-toggle-anchor { display: inline-block; width: 40px; height: 40px; margin-left: 4px; flex: 0 0 40px; vertical-align: middle; }
+    #settings-toggle, #more-days-button, #refresh-button, .recent-remove, .recent-confirm { border-radius: 4px; }
+    #refresh-button { width: 40px; height: 40px; padding: 0; margin-left: 8px; border-radius: 4px; font-size: 1.25rem; line-height: 1; }
+    #refresh-button:disabled, #refresh-button[disabled] { opacity: 0.35; color: #777777; cursor: default; }
+    .settings-toggle-anchor { display: inline-block; width: 40px; height: 40px; margin-left: 8px; flex: 0 0 40px; vertical-align: middle; }
     #settings-toggle { width: 40px; height: 40px; padding: 0; font-size: 1.6rem; line-height: 1; margin: 0; }
     #settings-toggle[data-overlay-open="true"] { position: fixed; z-index: 40; }
     #more-days-button { height: 40px; padding: 0 12px; }
-    #weather-retry { width: 40px; height: 40px; padding: 0; margin-left: 12px; border-radius: 4px; font-size: 1.25rem; line-height: 1; }
-    #weather-retry[hidden] { display: none; }
     .recent-remove { border: 0; }
     .recent-confirm { border: 1px solid #000000; }
     button:focus, input:focus, select:focus { outline: 3px solid #000000; outline-offset: 2px; }
@@ -177,11 +174,8 @@
   <div class="header">
     <div class="city" id="location-name">Weather</div>
     <div class="header-actions" id="header-actions">
-      <button type="button" class="updated sync-reload" id="sync-reload-button" aria-label="Weather sync time. Activate to refresh weather.">
-        <!--<span class="sync-reload-icon" aria-hidden="true">↻</span>-->
-        <span id="time-stamp">--:--</span>
-      </button>
-      <button type="button" id="weather-retry" aria-label="Retry weather update" title="Retry weather update" hidden>↻</button>
+      <span class="updated" id="time-stamp">--:--</span>
+      <button type="button" id="refresh-button" aria-label="Refresh weather" title="Refresh weather">↻</button>
       <div id="settings-toggle-anchor" class="settings-toggle-anchor">
         <button type="button" id="settings-toggle" aria-label="Open places" title="Open places" aria-expanded="false" aria-controls="location-settings">+</button>
       </div>
@@ -272,8 +266,12 @@
     var WEATHER_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
     var WEATHER_CACHE_COOKIE_TTL_DAYS = 1;
     var WEATHER_AUTO_REFRESH_AGE_MS = 30 * 60 * 1000;
+    var MIN_REFRESH_COOLDOWN_MS = 1000;
     var recentLocations = [];
     var selectedLocation = loadLocation();
+    var lastRefreshClickTime = 0;
+    var refreshCooldownTimer = null;
+    var isWeatherLoading = false;
 
     var settingsPanel = document.getElementById("location-settings");
     var settingsToggle = document.getElementById("settings-toggle");
@@ -285,15 +283,42 @@
     var scrollNextButton = document.getElementById("scroll-next");
     var hourlyScrollButton = document.getElementById("hourly-scroll-button");
     var hourlyContainer = document.getElementById("hourly-container");
-    var weatherRetryButton = document.getElementById("weather-retry");
-    var timeStampButton = document.getElementById("sync-reload-button");
+    var refreshButton = document.getElementById("refresh-button");
     var timeStampLabel = document.getElementById("time-stamp");
     var moreDaysButton = document.getElementById("more-days-button");
     var moreDaysOverlay = document.getElementById("more-days-overlay");
-    var moreDaysCloseButton = document.getElementById("more-days-close");
     var moreDaysStatus = document.getElementById("more-days-status");
     var extendedForecastGrid = document.getElementById("extended-forecast-grid");
     var moreDaysRetryButton = document.getElementById("more-days-retry");
+
+    function setRefreshButtonDisabled(disabled) {
+      refreshButton.disabled = disabled;
+      if (disabled) {
+        refreshButton.setAttribute("disabled", "disabled");
+      } else {
+        refreshButton.removeAttribute("disabled");
+      }
+    }
+
+    function updateRefreshButton() {
+      var now = new Date().getTime();
+      var elapsedSinceClick = now - lastRefreshClickTime;
+      var inCooldown = elapsedSinceClick < MIN_REFRESH_COOLDOWN_MS;
+      var shouldDisable = isWeatherLoading || inCooldown;
+
+      setRefreshButtonDisabled(shouldDisable);
+
+      if (refreshCooldownTimer) {
+        clearTimeout(refreshCooldownTimer);
+        refreshCooldownTimer = null;
+      }
+
+      if (inCooldown && !isWeatherLoading) {
+        refreshCooldownTimer = setTimeout(function() {
+          updateRefreshButton();
+        }, MIN_REFRESH_COOLDOWN_MS - elapsedSinceClick);
+      }
+    }
 
     document.addEventListener("click", function(event) {
       if (event.detail === 0) return;
@@ -737,14 +762,11 @@
         setSettingsOpen(settingsPanel.hidden);
       }
     });
-    weatherRetryButton.addEventListener("click", function() {
-      if (!weatherRetryButton.disabled) {
-        weatherRetryButton.disabled = true;
-        loadWeather(true);
-      }
-    });
-    timeStampButton.addEventListener("click", function() {
-      if (!weatherRetryButton.disabled) loadWeather(true);
+    refreshButton.addEventListener("click", function() {
+      if (refreshButton.disabled || isWeatherLoading) return;
+      lastRefreshClickTime = new Date().getTime();
+      updateRefreshButton();
+      loadWeather(true);
     });
     document.getElementById("settings-cancel").addEventListener("click", function() {
       setSettingsOpen(false);
@@ -993,8 +1015,7 @@
         lastSync = syncDate.toLocaleDateString() + " " + lastSync;
       }
       timeStampLabel.innerText = lastSync;
-      timeStampButton.setAttribute("aria-label", "Last sync " + lastSync + ". Activate to refresh weather.");
-      weatherRetryButton.hidden = new Date().getTime() - savedAt <= 30 * 60 * 1000;
+      refreshButton.setAttribute("aria-label", "Refresh weather. Last sync " + lastSync + ".");
 
       // Current
       document.getElementById("current-temp").innerText = Math.round(data.current.temperature_2m) + "°";
@@ -1118,8 +1139,6 @@
         longitude: selectedLocation.longitude,
         name: selectedLocation.name
       };
-      weatherRetryButton.hidden = true;
-      weatherRetryButton.disabled = true;
       document.getElementById("location-name").innerText = requestedLocation.name;
       var cached = loadWeatherCache(requestedLocation);
       var hasCachedData = !!cached;
@@ -1130,28 +1149,31 @@
       }
 
       if (cached && !forceRefresh && new Date().getTime() - cached.savedAt < WEATHER_AUTO_REFRESH_AGE_MS) {
-        weatherRetryButton.disabled = false;
+        isWeatherLoading = false;
+        updateRefreshButton();
         return;
       }
-      weatherRetryButton.disabled = true;
+
+      isWeatherLoading = true;
+      updateRefreshButton();
 
       var url = "https://api.open-meteo.com/v1/forecast?latitude=" + requestedLocation.latitude + "&longitude=" + requestedLocation.longitude + "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,is_day&hourly=temperature_2m,weather_code,precipitation_probability,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset&timezone=auto";
       requestJSON(url, function(data) {
         if (selectedLocation.latitude !== requestedLocation.latitude || selectedLocation.longitude !== requestedLocation.longitude) return;
         var savedAt = new Date().getTime();
-        weatherRetryButton.hidden = true;
-        weatherRetryButton.disabled = false;
+        isWeatherLoading = false;
         renderWeather(data, savedAt);
         saveWeatherCache(data, savedAt, requestedLocation);
+        updateRefreshButton();
       }, function() {
         if (selectedLocation.latitude !== requestedLocation.latitude || selectedLocation.longitude !== requestedLocation.longitude) return;
-        weatherRetryButton.hidden = false;
-        weatherRetryButton.disabled = false;
+        isWeatherLoading = false;
         if (!hasCachedData) {
           document.getElementById("current-condition").innerText = "Error loading weather";
           timeStampLabel.innerText = "Offline";
-          timeStampButton.setAttribute("aria-label", "Weather offline. Activate to retry.");
+          refreshButton.setAttribute("aria-label", "Weather offline. Activate to retry.");
         }
+        updateRefreshButton();
         updateScrollButton();
       });
     }
