@@ -90,7 +90,7 @@ html, body {
 
 
 .lifeDelta {
-    font-size: 85%;
+    font-size: 95%;
     font-weight: bold;
     color: #777;
     height: 1em;
@@ -112,17 +112,17 @@ button {
 
 .addBtn {
     display: block;
-    width: 85%; /* 60px */
-    height: 122px;
+    width: 92%;
+    height: 160px;
     margin: 1px auto;
-    font-size: 24px;
+    font-size: 28px;
 }
 
 .densePlayer .addBtn {
-    width: 85%; /* 48px */
-    height: 106px;
+    width: 90%;
+    height: 94px;
     margin: 1px auto;
-    font-size: 22px;
+    font-size: 26px;
 }
 
 .flipBtn {
@@ -186,10 +186,10 @@ button {
 
 .commanderClose {
     position: absolute;
-    width: 38px;
-    height: 38px;
-    font-size: 22px;
-    line-height: 36px;
+    width: 48px;
+    height: 48px;
+    font-size: 28px;
+    line-height: 46px;
     padding: 0;
     margin: 0;
     z-index: 10;
@@ -267,8 +267,8 @@ button {
     white-space: nowrap;
     /* border: 1px solid black; */
 }
-.damageRow button { height: 44px; width: 44px; font-size: 22px; }
-.damageTotal { display: inline-block; min-width: 40px; font-size: 22px; text-align: center; }
+.damageRow button { height: 56px; width: 56px; font-size: 28px; }
+.damageTotal { display: inline-block; min-width: 48px; font-size: 28px; text-align: center; }
 
 .hud {
     height: 50px;
@@ -427,7 +427,7 @@ button {
                 holdTimer = null;
             }
             if (repeatTimer !== null) {
-                clearInterval(repeatTimer);
+                clearTimeout(repeatTimer);
                 repeatTimer = null;
             }
         }
@@ -437,9 +437,23 @@ button {
             holding = true;
             if (event && event.preventDefault) event.preventDefault();
             handler();
+
+            var repeatDelay = 250;
+            var repeatCount = 0;
+            function repeatHolding() {
+                if (!holding) return;
+                handler();
+                repeatCount++;
+
+                if (repeatCount >= 5) {
+                    repeatDelay = Math.max(100, Math.floor(repeatDelay * 0.90));
+                }
+                repeatTimer = setTimeout(repeatHolding, repeatDelay);
+            }
+
             holdTimer = setTimeout(function() {
-                repeatTimer = setInterval(handler, 400); // 400 ms increment time
-            }, 700);
+                repeatTimer = setTimeout(repeatHolding, repeatDelay);
+            }, 550);
         }
 
         if (element.addEventListener) {
